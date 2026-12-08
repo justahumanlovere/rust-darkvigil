@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Rust DLL in the SlippyNunchucks Indicators</title>
+<style>
+:root { color-scheme: light dark; font: 18px/1.65 system-ui,sans-serif }
+body { max-width: 48rem; margin: auto; padding: 3rem 1.2rem }
+h1,h2 { line-height: 1.18; text-wrap: balance }
+h1 { font: bold clamp(2.3rem,6vw,3.8rem)/1.05 Georgia,serif }
+h2 { margin-top: 2.2rem }
+figure { margin: 1.8rem 0 }
+figure img { margin-inline: auto; max-width: 100%; height: auto; display: block }
+figcaption { text-align: center; font-size: .88rem; margin-top: .45rem }
+code { overflow-wrap: anywhere }
+td,th { text-align: left; vertical-align: top; padding: .3rem .6rem .3rem 0 }
+</style>
+</head><body><main><article>
+<h1>A Rust DLL in the SlippyNunchucks Indicators</h1>
+<p>One evening I came across ESET's research on SlippyNunchucks. One victim caught my attention: a gambling organization with operations in the Philippines, Sri Lanka, and Hong Kong. I looked up the indicators in the report to see what I could learn from the samples. <a href="https://www.eset.com/blog/en/research/slippynunchucks-hijacks-sogou-input-methods-brand-promotion-mechanism-to-distribute-malware/">Read ESET's SlippyNunchucks report.</a></p>
+<figure><img src="images/figure-1.png" alt="MalwareBazaar search result for the sample hash"><figcaption>Figure 1. Looking up the sample on MalwareBazaar.</figcaption></figure>
+<p>The DLL was available on MalwareBazaar. When I opened it, I found something I hadn't seen discussed in the report: it was written in Rust. Could this be a Rust variant of DarkVigil, or was I looking at a different implant?</p>
+<h2>Sample details</h2>
+<table><tbody><tr><th>SHA-256</th><td><code>7e628dd33aa09877bdda13606de11978743d09e0a3ea4a51dbd7cbd4b0ae8fb6</code></td></tr><tr><th>Original filename</th><td><code>libcef-fbe7b5bf0f54ef94.dll</code></td></tr><tr><th>Reported build timestamp</th><td>June 11, 2026, at 08:48:11 UTC</td></tr></tbody></table>
+<figure><img src="images/figure-2.png" alt="Sample metadata for the Rust DLL"><figcaption>Figure 2. The DLL's file information.</figcaption></figure>
+<h2>From the exported function to the host check</h2>
+<p>I followed the <code>cef_api_hash</code> export in IDA Pro. The loading executable calls this function.</p>
+<figure><img src="images/figure-3.png" alt="IDA Pro view of the cef_api_hash export"><figcaption>Figure 3. The exported entry point.</figcaption></figure>
+<p>The sample encrypts its strings with AES-GCM. With help from ChatGPT, I identified the implementation as RustCrypto.</p>
+<figure><img src="images/figure-4.png" alt="RustCrypto AES-GCM code identified in the binary"><figcaption>Figure 4. Identifying the AES-GCM implementation.</figcaption></figure>
+<p>The DLL creates a mutex, reads the executable that loaded it, and checks its hash. Execution continues only if the hash matches. This check matters when interpreting a sandbox run: a different host executable can stop the sample before any network activity appears.</p>
+<figure><img src="images/figure-5.png" alt="Decompiled call to the executable hash check"><figcaption>Figure 5. The call I labeled <code>fn_Check_Hash</code>.</figcaption></figure>
+<h2>How the implant identifies a victim</h2>
+<p>The implant collects the username, computer name, MAC address, IP address, and a timestamp. It uses these values to derive a SHA-1-based UUID in the DNS namespace. It checks the user's <code>AppData\Local\Google\Chrome\User Data</code> directory for a subdirectory named with that identifier and creates it if needed. The identifier also appears as <code>cid</code> in the implant's traffic, linking a local filesystem artifact to its network activity.</p>
+<figure><img src="images/figure-6.png" alt="UUID generation routine called with host information"><figcaption>Figure 6. Host information feeds into the UUID calculation.</figcaption></figure>
+<h2>Command-and-control traffic</h2>
+<p>The implant uses DNS over HTTPS (DoH) to resolve <code>ntp1[.]windowtines[.]com</code>. Its registration data includes the client identifier, the local IP address, the computer and user names, and the MAC address. In the message I analyzed, <code>v</code> was <code>1</code>, <code>v2</code> was the string <code>"29"</code>, and <code>file_paths</code> was null.</p>
+<p>Three request paths share the prefix <code>/r/www/cache/static/search-ui-pc/</code>. The filenames differ by a single digit.</p>
+<table><thead><tr><th>Filename</th><th>Observed role</th></tr></thead><tbody>
+<tr><td><code>core_c07bbd2.js</code></td><td>Initial registration</td></tr>
+<tr><td><code>core_c07bbd3.js</code></td><td>Periodic heartbeat and command retrieval</td></tr>
+<tr><td><code>core_c07bbd4.js</code></td><td>Information about specified file paths</td></tr></tbody></table>
+<figure><img src="images/figure-7.png" alt="DNS resolver names found in the sample"><figcaption>Figure 7. Resolver domains referenced by the implant.</figcaption></figure>
+<p>The receive routine decrypts incoming data with AES-CBC. The sample contains the key <code>c55858cb0b2486dd000ac506554e1f1b</code> and IV <code>6f1165b950bc447c94fd66719bc911ba</code>. It creates a Lua virtual machine to execute bytecode supplied by the command server.</p>
+<figure><img src="images/figure-8.png" alt="Decompiler view of the receive routine and Lua VM initialization"><figcaption>Figure 8. Receiving server data and creating the Lua virtual machine.</figcaption></figure>
+<h2>What connects this sample to DarkVigil?</h2>
+<p>I found two points of overlap: both use DoH, and both use Cloudflare for their command-and-control infrastructure. Those observations leave the attribution open. The DLL could be a Rust variant of DarkVigil, a separate implant used by SlippyNunchucks, or the work of another operator.</p>
+<p>A second indicator, SHA-1 <code>3E16BA611782AF6E45576D390488D28FD676BADE</code>, raises a more specific question. I identified that sample as a DarkVigil loader. What I still want to establish is whether that loader and this Rust DLL appeared in the same execution chain.</p>
+</article></main></body></html>
