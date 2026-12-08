@@ -45,6 +45,6 @@ td,th { text-align: left; vertical-align: top; padding: .3rem .6rem .3rem 0 }
 <p>The receive routine decrypts incoming data with AES-CBC. The sample contains the key <code>c55858cb0b2486dd000ac506554e1f1b</code> and IV <code>6f1165b950bc447c94fd66719bc911ba</code>. It creates a Lua virtual machine to execute bytecode supplied by the command server.</p>
 <figure><img src="images/figure-8.png" alt="Decompiler view of the receive routine and Lua VM initialization"><figcaption>Figure 8. Receiving server data and creating the Lua virtual machine.</figcaption></figure>
 <h2>What connects this sample to DarkVigil?</h2>
-<p>I found two points of overlap: both use DoH, and both use Cloudflare for their command-and-control infrastructure. Those observations leave the attribution open. The DLL could be a Rust variant of DarkVigil, a separate implant used by SlippyNunchucks, or the work of another operator.</p>
+<p>I found two points of overlap: both use DoH, and both use Cloudflare for their command-and-control infrastructure. This Rust DLL is a separate implant from DarkVigil. The overlap leaves open whether SlippyNunchucks operated it.</p>
 <p>A second indicator, SHA-1 <code>3E16BA611782AF6E45576D390488D28FD676BADE</code>, raises a more specific question. I identified that sample as a DarkVigil loader. What I still want to establish is whether that loader and this Rust DLL appeared in the same execution chain.</p>
 </article></main></body></html>
